@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acoustic Crack Detector Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      text-align: center;
+      margin: 0;
+      padding: 20px;
+    }
+    h1 { 
+      color: #38bdf8; 
+      margin-bottom: 10px; 
+    }
+    button {
+      background: #2563eb;
+      border: none;
+      color: white;
+      padding: 10px 20px;
+      font-size: 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      margin: 10px 0 20px;
+      transition: 0.3s;
+    }
+    button:hover { background: #1d4ed8; }
+
+    #status {
+      font-size: 1.4em;
+      font-weight: bold;
+      margin: 20px 0;
+      padding: 10px;
+      border-radius: 8px;
+      display: inline-block;
+      width: auto;
+    }
+
+    .charts {
+      display: flex;
+      flex-direction: column;
+      gap: 30px;
+      align-items: center;
+    }
+
+    canvas {
+      width: 90%;
+      max-width: 600px;
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h1>🔍 Acoustic Crack Detector</h1>
+  <button id="connectBtn">Connect Arduino</button>
+  <div id="status">Status: Not Connected</div>
+
+  <div class="charts">
+    <canvas id="amplitudeChart"></canvas>
+    <canvas id="frequencyChart"></canvas>
+  </div>
+
+  <script>
+    const connectBtn = document.getElementById("connectBtn");
+    const statusEl = document.getElementById("status");
+    let ampChart, freqChart;
+
+    // ---- Create Charts ----
+    function createCharts() {
+      const ampCtx = document.getElementById("amplitudeChart").getContext("2d");
+      ampChart = new Chart(ampCtx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [{
+            label: "Amplitude",
+            data: [],
+            borderColor: "#38bdf8",
+            tension: 0.2,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: { x: { display: false }, y: { beginAtZero: true } }
+        }
+      });
+
+      const freqCtx = document.getElementById("frequencyChart").getContext("2d");
+      freqChart = new Chart(freqCtx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [{
+            label: "Frequency (Hz)",
+            data: [],
+            borderColor: "#22c55e",
+            tension: 0.2,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: { x: { display: false }, y: { beginAtZero: true } }
+        }
+      });
+    }
+
+    createCharts();
+
+    // ---- Connect to Arduino ----
+    connectBtn.addEventListener("click", async () => {
+      try {
+        const port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 115200 });
+        statusEl.textContent = "Connected ✅ Waiting for data...";
+        statusEl.style.background = "#1e3a8a";
+        statusEl.style.color = "#f1f5f9";
+
+        const decoder = new TextDecoderStream();
+        const inputDone = port.readable.pipeTo(decoder.writable);
+        const reader = decoder.readable.getReader();
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) handleSerialData(value.trim());
+        }
+      } catch (err) {
+        statusEl.textContent = "Connection Failed ❌";
+        statusEl.style.background = "#b91c1c";
+        console.error(err);
+      }
+    });
+
+    // ---- Handle Serial Data ----
+    function handleSerialData(line) {
+      console.log(line);
+
+      if (line.startsWith("AMP:")) {
+        const amp = parseInt(line.split(":")[1]);
+        updateChart(ampChart, amp);
+      } else if (line.startsWith("FREQ:")) {
+        const freq = parseFloat(line.split(":")[1]);
+        updateChart(freqChart, freq);
+      } else if (line.includes("CRACK DETECTED")) {
+        statusEl.textContent = "⚠️ CRACK DETECTED!";
+        statusEl.style.background = "#b91c1c";
+        statusEl.style.color = "#fff";
+      } else if (line.includes("NO CRACK")) {
+        statusEl.textContent = "✅ NO CRACK DETECTED";
+        statusEl.style.background = "#15803d";
+        statusEl.style.color = "#fff";
+      } else if (line.includes("NO VIBRATION")) {
+        statusEl.textContent = "⏸️ NO VIBRATION";
+        statusEl.style.background = "#facc15";
+        statusEl.style.color = "#000";
+      }
+    }
+
+    // ---- Update Chart Function ----
+    function updateChart(chart, newVal) {
+      chart.data.labels.push("");
+      chart.data.datasets[0].data.push(newVal);
+      if (chart.data.labels.length > 30) {
+        chart.data.labels.shift();
+        chart.data.datasets[0].data.shift();
+      }
+      chart.update();
+    }
+  </script>
+</body>
+</html>
